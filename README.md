@@ -16,7 +16,7 @@ npm run dev
 
 Open the local URL Vite prints. Set `VITE_BASE_PATH=/` for local development.
 With both Supabase values configured, the dev server uses shared storage and
-email sign-in. With both values unset, it uses browser-only storage and all
+email and password sign-in. With both values unset, it uses browser-only storage and all
 event actions are available for local development.
 
 1. Open the top-right menu → **Event dashboards** → **+ Add event**.
@@ -104,22 +104,13 @@ settings automatically keep sparkles still.
    the fresh project without demo seed data. [Supabase CLI workflow](https://supabase.com/docs/guides/local-development/cli-workflows)
 
 2. In Supabase Authentication, enable the email provider and disable public user
-   sign-ups and anonymous sign-ins. Under **URL Configuration**, set **Site URL**
-   to the deployed Pages URL, including the repository path and trailing slash.
-   Add the same URL under **Redirect URLs**. For shared-mode local development,
-   also add the URL printed by Vite, including its port and trailing slash.
-   The default Magic Link email works when opened in the browser that requested it.
-   If your template sends a one-time code, the form also accepts that code.
-   Set up custom SMTP before onboarding volunteers outside the Supabase project team.
-   [Auth settings](https://supabase.com/docs/guides/auth/general-configuration) ·
-   [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) ·
-   [SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
+   sign-ups and anonymous sign-ins. Members sign in with an email address and
+   password provisioned by an organizer. [Auth settings](https://supabase.com/docs/guides/auth/general-configuration)
 
-3. In **Authentication → Users**, create an email user for each team member.
-   Choose **Auto Confirm User** and a strong random password if the dashboard
-   prompts for one. The board uses an email link or one-time code for signing in. For each
-   organizer, copy their user UUID and grant event-management access in the
-   Supabase SQL Editor:
+3. In **Authentication → Users → Add user → Create new user**, enter each
+   member’s email, set a unique, strong password, and select **Auto Confirm User**.
+   Share the credentials privately. For each organizer, copy their user UUID
+   and grant event-management access in the Supabase SQL Editor:
 
    ```sql
    insert into public.event_organizers (user_id)

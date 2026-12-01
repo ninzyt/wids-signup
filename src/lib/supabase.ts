@@ -10,26 +10,5 @@ function validUrl(value: string | undefined): value is string {
 }
 
 export const supabase = validUrl(url) && key
-  ? createClient(url, key, { auth: { flowType: 'pkce', detectSessionInUrl: false } })
+  ? createClient(url, key, { auth: { detectSessionInUrl: false } })
   : null
-
-// Start the exchange before the hash router reads a Supabase error fragment.
-function finishEmailSignIn(): Promise<string | null> | undefined {
-  if (!supabase) return
-  const callback = new URL(window.location.href)
-  const code = callback.searchParams.get('code')
-  const authError = new URLSearchParams(callback.hash.slice(1)).has('error_code')
-  if (!code && !authError) return
-
-  callback.searchParams.delete('code')
-  if (authError) callback.hash = ''
-  window.history.replaceState(window.history.state, '', callback)
-  const retryMessage = 'This sign-in link couldn’t be used. Request a fresh link and open it in the same browser where you requested it.'
-  if (!code || authError) return Promise.resolve(retryMessage)
-  return supabase.auth.exchangeCodeForSession(code).then(
-    ({ error }) => error ? retryMessage : null,
-    () => retryMessage,
-  )
-}
-
-export const emailSignInResult = finishEmailSignIn()
