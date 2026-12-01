@@ -103,18 +103,21 @@ settings automatically keep sparkles still.
    Run `init` once, if `supabase/config.toml` is absent. Apply the migrations to
    the fresh project without demo seed data. [Supabase CLI workflow](https://supabase.com/docs/guides/local-development/cli-workflows)
 
-2. In Supabase Authentication, enable the email provider, disable public user
-   sign-ups and anonymous sign-ins, then edit the **Magic Link** email template
-   to include `{{ .Token }}` in place of the link. Team members enter that code
-   directly on the WiDS site. Set up custom SMTP before inviting volunteers.
-   Supabase’s built-in sender is restricted to project team addresses.
+2. In Supabase Authentication, enable the email provider and disable public user
+   sign-ups and anonymous sign-ins. Under **URL Configuration**, set **Site URL**
+   to the deployed Pages URL, including the repository path and trailing slash.
+   Add the same URL under **Redirect URLs**. For shared-mode local development,
+   also add the URL printed by Vite, including its port and trailing slash.
+   The default Magic Link email works when opened in the browser that requested it.
+   If your template sends a one-time code, the form also accepts that code.
+   Set up custom SMTP before onboarding volunteers outside the Supabase project team.
    [Auth settings](https://supabase.com/docs/guides/auth/general-configuration) ·
-   [Email codes](https://supabase.com/docs/guides/auth/auth-email-passwordless) ·
+   [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) ·
    [SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
 
 3. In **Authentication → Users**, create an email user for each team member.
    Choose **Auto Confirm User** and a strong random password if the dashboard
-   prompts for one. The board uses email codes for signing in. For each
+   prompts for one. The board uses an email link or one-time code for signing in. For each
    organizer, copy their user UUID and grant event-management access in the
    Supabase SQL Editor:
 
