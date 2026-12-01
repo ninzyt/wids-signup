@@ -31,3 +31,6 @@ dist-ssr
 # Browser test artifacts
 /test-results/
 /playwright-report/
+
+# Supabase CLI link state
+supabase/.temp/

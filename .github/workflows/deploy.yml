@@ -25,8 +25,17 @@ jobs:
         uses: actions/configure-pages@v5
       - run: npm ci
       - name: Build
-        run: npm run build
+        run: |
+          if [[ -z "$VITE_SUPABASE_URL" || ( -z "$VITE_SUPABASE_PUBLISHABLE_KEY" && -z "$VITE_SUPABASE_ANON_KEY" ) ]]; then
+            echo "::error::Set the Supabase URL and publishable key in the repository Actions variables."
+            exit 1
+          fi
+          npm run build
         env:
+          VITE_REQUIRE_SUPABASE: 'true'
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/' }}
       - name: Upload site
         uses: actions/upload-pages-artifact@v3

@@ -43,3 +43,82 @@ test('migration enforces names, capacity, permissions, and transactional counts'
     assert.equal((await db.query('select * from public.signups where role_id=$1', [role])).rows.length, 0)
   } finally { await db.close() }
 })
+
+const sharedMigration = await readFile(new URL('../supabase/migrations/202611230001_shared_events.sql', import.meta.url), 'utf8')
+
+test('shared events enforce organizer permissions, signup ownership and capacity', async () => {
+  const db = new PGlite()
+  try {
+    const organizer = '30000000-0000-0000-0000-000000000001'
+    const volunteer = '30000000-0000-0000-0000-000000000002'
+    const other = '30000000-0000-0000-0000-000000000003'
+    const eventId = '10000000-0000-0000-0000-000000000010'
+    const shiftId = '20000000-0000-0000-0000-000000000010'
+    const shift = {
+      id: shiftId, name: 'Setup', slots: 1,
+      starts_at: '2026-12-12T16:00:00Z', ends_at: '2026-12-12T17:00:00Z',
+    }
+    const event = {
+      id: eventId, title: 'Team event', description: '', location: '',
+      starts_at: '2026-12-12T17:00:00Z', roles: [shift],
+    }
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema auth;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+      $$;
+      grant usage on schema auth to authenticated;
+      insert into auth.users values ('${organizer}'), ('${volunteer}'), ('${other}');
+    `)
+    await db.exec(migration)
+    await db.exec(seed)
+    await db.exec(sharedMigration)
+    assert.equal((await db.query('select * from public.roles where slots is null')).rows.length, 3)
+    await db.query('insert into public.event_organizers values ($1)', [organizer])
+    const signIn = async (id) => {
+      await db.exec('reset role; set role authenticated;')
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id])
+    }
+    const save = (data, editing) => db.query('select public.save_team_event($1::jsonb, $2)', [JSON.stringify(data), editing])
+    const signup = (roleId, name) => db.query(
+      'insert into public.signups(role_id,name) values ($1,$2) returning id, user_id',
+      [roleId, name],
+    )
+
+    await db.exec('set role anon')
+    await assert.rejects(db.query('select * from public.signups'), { code: '42501' })
+    await signIn(volunteer)
+    await assert.rejects(save(event, false), { code: '42501' })
+    await signIn(organizer)
+    await save(event, false)
+    const general = (await db.query('select id from public.roles where event_id = $1 and slots is null', [eventId])).rows[0].id
+    await signIn(volunteer)
+    const enrolled = (await signup(shiftId, 'Alex')).rows[0]
+    assert.equal(enrolled.user_id, volunteer)
+    await signup(general, 'Alex')
+    await assert.rejects(signup(general, 'Another name'), { code: '23505' })
+    await signIn(other)
+    await assert.rejects(signup(shiftId, 'Taylor'), { code: '23514' })
+    await signup(general, 'Taylor')
+    const denied = await db.query('delete from public.signups where id = $1 returning id', [enrolled.id])
+    assert.equal(denied.rows.length, 0)
+    await assert.rejects(db.query('select public.set_event_archived($1, true)', [eventId]), { code: '42501' })
+    await signIn(organizer)
+    await assert.rejects(save({ ...event, roles: [] }, true), /shift with sign-ups/)
+    await save({ ...event, title: 'Updated event', roles: [{ ...shift, slots: 2 }] }, true)
+    assert.equal((await db.query('select filled_slots from public.roles where id = $1', [shiftId])).rows[0].filled_slots, 1)
+    await db.query('select public.set_event_archived($1, true)', [eventId])
+    await signIn(volunteer)
+    assert.equal((await db.query('select id from public.events where id = $1', [eventId])).rows.length, 0)
+    await assert.rejects(signup(shiftId, 'Alex'), { code: '23514' })
+    await signIn(organizer)
+    await db.query('select public.set_event_archived($1, false)', [eventId])
+    await signIn(volunteer)
+    const removed = await db.query('delete from public.signups where id = $1 returning id', [enrolled.id])
+    assert.equal(removed.rows.length, 1)
+    assert.equal((await db.query('select filled_slots from public.roles where id = $1', [shiftId])).rows[0].filled_slots, 0)
+  } finally { await db.close() }
+})

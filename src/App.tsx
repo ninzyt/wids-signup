@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { SiteMenu } from '@/components/SiteMenu'
 import widsLogo from '@/assets/WidsLogo.webp'
+import { EventAccess, type EventPermissions } from '@/features/events/EventAccess'
 import { EventBoard } from '@/features/events/EventBoard'
 
 // Set to false to keep every decorative sparkle still.
@@ -16,7 +17,7 @@ function PixelFlower({ className = '' }: { className?: string }) {
   )
 }
 
-export default function App({ children }: { children?: ReactNode }) {
+export default function App({ children }: { children?: (access: EventPermissions) => ReactNode }) {
   return (
     <div>
       <div className={`wids-page${ANIMATE_SPARKLES ? ' sparkles-animated' : ''}`}>
@@ -40,7 +41,7 @@ export default function App({ children }: { children?: ReactNode }) {
         </div>
 
         <main id="main-content" tabIndex={-1} className="main-content">
-          {children ?? <>
+          <EventAccess>{access => children ? children(access) : <>
           <section className="hero-centered" aria-label="WiDS exec space">
             <h1 className="sr-only">WiDS events and shift sign-ups</h1>
             <aside className="desktop-scene" aria-label="Welcome to your WiDS space">
@@ -61,8 +62,8 @@ export default function App({ children }: { children?: ReactNode }) {
               <span className="scene-spark spark-two" aria-hidden="true">✧</span>
             </aside>
           </section>
-          <EventBoard />
-          </>}
+          <EventBoard userId={access.userId} />
+          </>}</EventAccess>
         </main>
         <footer className="site-footer"><span>UBC Women in Data Science <span aria-hidden="true">✦</span> WiDS</span><span>An internal space for our exec team.</span></footer>
       </div>

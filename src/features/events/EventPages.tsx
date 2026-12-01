@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { CreateEventForm } from './CreateEventForm'
+import { EventForm } from './EventForm'
 import { ArchiveButton, ManageEvents } from './ManageEvents'
 import { useEvents } from './useEvents'
-import { eventDate, roleTime, type TeamEvent } from './data'
+import { eventDate, roleCount, roleTime, shiftTotals, type TeamEvent } from './data'
 
 function EventData({ children }: { children: (events: TeamEvent[]) => ReactNode }) {
   const query = useEvents()
@@ -17,36 +17,38 @@ function EventLinks({ events }: { events: TeamEvent[] }) {
   return <ul className="event-link-list">{events.map(event => <li key={event.id}><Link to={`/events/${event.id}`}><strong>{event.title}</strong><span>{eventDate(event.starts_at)} · {event.location}</span><span className="dashboard-link-label">View team dashboard →</span></Link></li>)}</ul>
 }
 
-export function EventsPage() {
+export function EventsPage({ canManage }: { canManage: boolean }) {
   const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState('')
   return <section className="content-page">
-    <div className="dashboard-title-row"><h1>Event dashboards</h1><Button onClick={() => setCreating(true)}>+ Add event</Button></div>
-    <p className="page-intro">Make a plan, gather your team, and keep every shift in view. Everyone can add events and sign up.</p>
+    <div className="dashboard-title-row"><h1>Event dashboards</h1>{canManage && <Button onClick={() => setCreating(true)}>+ Add event</Button>}</div>
+    <p className="page-intro">Make a plan, gather your team, and keep every shift in view. View upcoming events and see who’s signed up.</p>
     <p role="status" className="board-notice">{notice}</p>
-    <EventData>{events => <ManageEvents events={events} />}</EventData>
-    {creating && <CreateEventForm onClose={() => setCreating(false)} onCreated={title => { setCreating(false); setNotice(`${title} is ready for sign-ups.`) }} />}
+    <EventData>{events => <ManageEvents events={events} canManage={canManage} />}</EventData>
+    {creating && canManage && <EventForm onClose={() => setCreating(false)} onSaved={title => { setCreating(false); setNotice(`${title} is ready for sign-ups.`) }} />}
   </section>
 }
 
-export function EventDashboard() {
+export function EventDashboard({ canManage }: { canManage: boolean }) {
   const { eventId } = useParams()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [savedEvent, setSavedEvent] = useState<string | null>(null)
   return <section className="content-page"><Link className="back-link" to="/events">← All event dashboards</Link><EventData>{events => {
     const event = events.find(item => item.id === eventId)
     if (!event) return <><h1>Event not found</h1><p>This event may have been removed.</p></>
-    const filled = event.roles.reduce((total, role) => total + role.signups.length, 0)
-    const slots = event.roles.reduce((total, role) => total + role.slots, 0)
+    const { filled, slots } = shiftTotals(event)
     return <><h1>{event.title}</h1><p className="page-intro">{eventDate(event.starts_at)} · {event.location}</p><p className="full-description">{event.description}</p>
-      <div className="dashboard-summary"><span>{filled} / {slots} slots filled</span><span>{slots - filled} helping hands needed</span></div>
-      <div className="event-management-row"><ArchiveButton event={event} />{event.archived && <p role="status">Archived — hidden from the home page and calendar.</p>}</div>
+      {slots > 0 && <div className="dashboard-summary"><span>{filled} / {slots} slots filled</span><span>{slots - filled} helping hands needed</span></div>}
+      <div className="event-management-row">{canManage && <><Button variant="outline" onClick={() => { setSavedEvent(null); setEditing(event.id) }}>Edit event</Button><ArchiveButton event={event} /></>}{event.archived && <p role="status">Archived — hidden from the home page and calendar.</p>}</div>
+      {savedEvent === event.id && <p className="board-notice" role="status">Event updated.</p>}
+      {canManage && editing === event.id && <EventForm key={event.id} event={event} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setSavedEvent(event.id) }} />}
       <h2 className="team-heading">Who’s helping</h2>
       <div className="dashboard-roles">{event.roles.map((role, index) => <article className={`feature-card ${['card-lavender', 'card-blue', 'card-mint'][index % 3]}`} key={role.id}>
-        <div className="role-heading"><h3>{role.name}</h3><span className="slot-count">{role.signups.length} / {role.slots}</span></div>
-        <p>{roleTime(role)}</p>
+        <div className="role-heading"><h3>{role.name}</h3><span className="slot-count">{roleCount(role)}</span></div>
+        {role.slots !== null && <p>{roleTime(role)}</p>}
         {role.signups.length ? <ul className="people-list">{role.signups.map(person => <li key={person.id}>{person.name}</li>)}</ul> : <p>No one signed up yet.</p>}
-        <p>{role.slots - role.signups.length > 0 ? `${role.slots - role.signups.length} open slots` : 'All set. Thank you, team!'}</p>
+        <p>{role.slots === null ? 'Open to everyone' : role.slots - role.signups.length > 0 ? `${role.slots - role.signups.length} open slots` : 'All set. Thank you, team!'}</p>
       </article>)}</div>
-      {!event.roles.length && <p className="board-state">Roles will be added soon.</p>}
       {!event.archived && <Button asChild className="dashboard-signup-link"><Link to="/">Go to event sign-ups</Link></Button>}
     </>
   }}</EventData></section>

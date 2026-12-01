@@ -3,22 +3,56 @@ import { EventModal } from '@/components/EventModal'
 import { useEvents } from './useEvents'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { eventDate, eventsKey, roleTime, hasSpace, normalizeName, saveSignup, type TeamEvent } from './data'
+import { eventDate, eventsKey, roleCount, roleTime, hasSpace, normalizeName, removeSignup, saveSignup, type EventRole, type Signup, type TeamEvent } from './data'
 
-function RoleList({ event }: { event: TeamEvent }) {
+type Removal = { role: EventRole; person: Signup }
+
+function RoleList({ event, onRemove, userId }: { event: TeamEvent; userId?: string | null; onRemove?: (removal: Removal) => void }) {
   return <ul className="role-list">{event.roles.map(role => <li key={role.id}>
-    <div className="role-heading"><span>{role.name}</span><span className="slot-count">{role.signups.length} / {role.slots}</span></div>
-    <p className="role-time">{roleTime(role)}</p>
-    <p>{role.signups.length ? role.signups.map(person => person.name).join(', ') : 'Be the first to lend a hand.'}</p>
+    <div className="role-heading"><span>{role.name}</span><span className="slot-count">{roleCount(role)}</span></div>
+    <p className="role-time">{role.slots === null ? 'Open to everyone' : roleTime(role)}</p>
+    {onRemove && role.signups.length > 0
+      ? <div className="volunteer-list">{role.signups.map(person => <div key={person.id}>
+        <span>{person.name}</span>
+        {(!userId || person.user_id === userId) && <Button size="sm" variant="outline" aria-label={`Remove ${person.name} from ${role.name}`} onClick={() => onRemove({ role, person })}>Remove</Button>}
+      </div>)}</div>
+      : <p>{role.signups.length ? role.signups.map(person => person.name).join(', ') : 'no volunteers yet'}</p>}
   </li>)}</ul>
 }
 
-function SignupForm({ event, onClose, onSaved }: { event: TeamEvent; onClose: () => void; onSaved: (name: string) => void }) {
+function EventDetails({ event, onClose, onRemoved, userId }: { event: TeamEvent; userId: string | null; onClose: () => void; onRemoved: (name: string) => void }) {
+  const queryClient = useQueryClient()
+  const [selected, setSelected] = useState<Removal | null>(null)
+  const removal = useMutation({
+    mutationFn: ({ role, person }: Removal) => removeSignup(event.id, role.id, person.id),
+    onSuccess: async (_, { person }) => {
+      await queryClient.invalidateQueries({ queryKey: eventsKey })
+      onRemoved(person.name)
+    },
+  })
+  return <EventModal title={selected ? 'Remove sign-up?' : event.title}
+    description={selected ? `Remove ${selected.person.name} from ${selected.role.name} for ${event.title}?` : `${eventDate(event.starts_at)} · ${event.location}`}
+    onClose={onClose} busy={removal.isPending}>
+    {selected ? <>
+      {removal.isError && <p className="form-error" role="alert">{removal.error.message}</p>}
+      <div className="modal-actions">
+        <Button autoFocus variant="outline" disabled={removal.isPending} onClick={() => { removal.reset(); setSelected(null) }}>Cancel</Button>
+        <Button disabled={removal.isPending} onClick={() => removal.mutate(selected)}>{removal.isPending ? 'Removing…' : 'Remove sign-up'}</Button>
+      </div>
+    </> : <>
+      <p className="full-description">{event.description || 'More details will be added soon.'}</p>
+      <h3 className="roles-title">Roles & helping hands</h3>
+      <RoleList event={event} onRemove={setSelected} userId={userId} />
+    </>}
+  </EventModal>
+}
+
+function SignupForm({ event, onClose, onSaved, userId }: { event: TeamEvent; userId: string | null; onClose: () => void; onSaved: (name: string) => void }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [roleId, setRoleId] = useState('')
   const [error, setError] = useState('')
-  const openRoles = event.roles.filter(hasSpace)
+  const openRoles = event.roles.filter(role => hasSpace(role) && !role.signups.some(person => person.user_id && person.user_id === userId))
   const signup = useMutation({
     mutationFn: ({ role, person }: { role: string; person: string }) => saveSignup(role, person),
     onSuccess: async (person) => {
@@ -43,30 +77,30 @@ function SignupForm({ event, onClose, onSaved }: { event: TeamEvent; onClose: ()
     const person = normalizeName(name)
     const role = openRoles.find(item => item.id === roleId)
     if (!person || Array.from(person).length > 80) { setError('Enter your name (1–80 characters).'); return }
-    if (!role) { setError('Choose a role with an open slot.'); return }
+    if (!role) { setError('Choose an available sign-up option.'); return }
     if (role.signups.some(item => normalizeName(item.name).toLowerCase() === person.toLowerCase())) {
       setError('That name is already signed up for this role.'); return
     }
     setError('')
     signup.mutate({ role: role.id, person })
   }
-  return <EventModal title={`Sign up · ${event.title}`} description="Choose a role and add your name. Your name will be visible on the event card." onClose={onClose} busy={signup.isPending}>
+  return <EventModal title={`Sign up · ${event.title}`} description="Choose a shift or sign up as a general volunteer. Your name will be visible on the event card." onClose={onClose} busy={signup.isPending}>
     <form onSubmit={submit} className="signup-form">
       <label htmlFor="signup-name">Name</label>
       <input id="signup-name" name="name" autoComplete="name" required maxLength={80} value={name} onChange={e => setName(e.target.value)} disabled={signup.isPending} />
       <label htmlFor="signup-role">Role</label>
       <select id="signup-role" name="role" required value={openRoles.some(role => role.id === roleId) ? roleId : ''} onChange={e => setRoleId(e.target.value)} disabled={signup.isPending || !openRoles.length}>
-        <option value="">Choose an open role</option>
-        {openRoles.map(role => <option key={role.id} value={role.id}>{role.name} · {roleTime(role)} · {role.slots - role.signups.length} open</option>)}
+        <option value="">Choose a role</option>
+        {openRoles.map(role => <option key={role.id} value={role.id}>{role.slots === null ? role.name : `${role.name} · ${roleTime(role)} · ${role.slots - role.signups.length} open`}</option>)}
       </select>
-      {!openRoles.length && <p role="status">All roles are full. Thanks for checking in!</p>}
+      {!openRoles.length && <p role="status">You’ve already joined every available role.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="modal-actions"><Button type="button" variant="outline" onClick={onClose} disabled={signup.isPending}>Cancel</Button><Button type="submit" disabled={signup.isPending || !openRoles.length}>{signup.isPending ? 'Saving…' : 'Save'}</Button></div>
     </form>
   </EventModal>
 }
 
-export function EventBoard() {
+export function EventBoard({ userId }: { userId: string | null }) {
   const [selected, setSelected] = useState<{ id: string; view: 'detail' | 'signup' } | null>(null)
   const [notice, setNotice] = useState('')
   const rail = useRef<HTMLDivElement>(null)
@@ -114,17 +148,15 @@ export function EventBoard() {
             <button className="event-details-trigger" onClick={() => setSelected({ id: event.id, view: 'detail' })} aria-label={`View details for ${event.title}`} />
             <span className="card-number">{String(index + 1).padStart(2, '0')} / EVENT</span>
             <h3>{event.title}</h3><p className="event-meta"><time dateTime={event.starts_at}>{eventDate(event.starts_at)}</time><br />{event.location}</p>
-            {event.roles.length ? <RoleList event={event} /> : <p>Roles will be added soon.</p>}
-            <Button className="signup-button" disabled={!event.roles.some(hasSpace)} onClick={() => { setNotice(''); setSelected({ id: event.id, view: 'signup' }) }}>{event.roles.some(hasSpace) ? 'Sign up' : event.roles.length ? 'All roles filled' : 'No roles yet'}</Button>
+            <RoleList event={event} />
+            {event.roles.some(role => role.signups.some(person => !userId || person.user_id === userId)) && <Button className="manage-signups-button" variant="outline" onClick={() => { setNotice(''); setSelected({ id: event.id, view: 'detail' }) }}>Manage sign-ups</Button>}
+            <Button className="signup-button" onClick={() => { setNotice(''); setSelected({ id: event.id, view: 'signup' }) }}>Sign up</Button>
           </article>)}
         </div>
       </>}
-    {active && selected?.view === 'detail' && <EventModal title={active.title} description={`${eventDate(active.starts_at)} · ${active.location}`} onClose={() => setSelected(null)}>
-      <p className="full-description">{active.description || 'More details will be added soon.'}</p>
-      <h3 className="roles-title">Roles & helping hands</h3><RoleList event={active} />
-      {!active.roles.length && <p>No roles have been added yet.</p>}
-    </EventModal>}
-    {active && selected?.view === 'signup' && <SignupForm key={active.id} event={active} onClose={() => setSelected(null)} onSaved={name => { setSelected(null); setNotice(`You’re on the list, ${name}. Thanks for lending a hand!`) }} />}
+    {active && selected?.view === 'detail' && <EventDetails key={active.id} event={active} userId={userId} onClose={() => setSelected(null)}
+      onRemoved={name => { setSelected(null); setNotice(`${name}’s sign-up was removed.`) }} />}
+    {active && selected?.view === 'signup' && <SignupForm key={active.id} event={active} userId={userId} onClose={() => setSelected(null)} onSaved={name => { setSelected(null); setNotice(`You’re on the list, ${name}. Thanks for lending a hand!`) }} />}
     {selected && events.data && !active && <EventModal title="Event unavailable" description="This event was archived or removed while you were viewing it." onClose={() => setSelected(null)}><Button onClick={() => setSelected(null)}>Back to events</Button></EventModal>}
   </section>
 }

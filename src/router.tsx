@@ -7,9 +7,9 @@ import { Button } from '@/components/ui/button'
 // createHashRouter with createBrowserRouter and set basename if hosted below /.
 export const router = createHashRouter([
   { path: '/', element: <App /> },
-  { path: '/calendar', element: <App><CalendarPage /></App> },
-  { path: '/events', element: <App><EventsPage /></App> },
-  { path: '/events/:eventId', element: <App><EventDashboard /></App> },
+  { path: '/calendar', element: <App>{() => <CalendarPage />}</App> },
+  { path: '/events', element: <App>{access => <EventsPage canManage={access.canManage} />}</App> },
+  { path: '/events/:eventId', element: <App>{access => <EventDashboard canManage={access.canManage} />}</App> },
   {
     path: '*',
     element: (
